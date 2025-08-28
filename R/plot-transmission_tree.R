@@ -342,3 +342,141 @@ plot_transmission_tree <- function(x, rooted = TRUE, edge_length = "transmission
 
     return(graph)
 }
+plot_transmission_tree_static <- function(
+    x,
+    edge_length = c("transmission","serial","generation"),
+    file = "transmission_tree_neat.pdf",
+    width = 10, height = 6,
+    label_nodes = FALSE,
+    color_by_group = TRUE,
+    show_generation_axis = TRUE
+) {
+  edge_length <- match.arg(edge_length)
+  
+  # 1) Data
+  nodes_raw <- transmission_tree_nodes(x)
+  edges_raw <- transmission_tree_edges(x)
+  
+  nodes <- as.data.frame(nodes_raw, stringsAsFactors = FALSE)
+  edges <- as.data.frame(edges_raw, stringsAsFactors = FALSE)
+  
+  # 2) Edge weights
+  edges$w <- switch(edge_length,
+                    serial       = edges$serial_interval,
+                    generation   = edges$generation_time,
+                    transmission = edges$transmission_interval
+  )
+  
+  # 3) Normalize ids
+  key_col <- if ("name" %in% names(nodes)) "name" else if ("id" %in% names(nodes)) "id" else stop("nodes must have 'id' or 'name'")
+  nodes[[key_col]] <- trimws(as.character(nodes[[key_col]]))
+  edges$from <- trimws(as.character(edges$from))
+  edges$to   <- trimws(as.character(edges$to))
+  
+  # 4) Drop invalid edges
+  bad_endpt <- is.na(edges$from) | is.na(edges$to) | edges$from == "" | edges$to == ""
+  bad_w     <- is.na(edges$w) | is.infinite(edges$w) | edges$w < 0
+  if (any(bad_endpt | bad_w)) {
+    warning(sprintf("Dropped %d invalid edge(s).", sum(bad_endpt | bad_w)))
+    edges <- edges[!(bad_endpt | bad_w), , drop = FALSE]
+  }
+  
+  # 5) Vertex list from cleaned edges only, then left-join node attributes
+  vertex_names <- sort(unique(c(edges$from, edges$to)))
+  vertices <- data.frame(name = vertex_names, stringsAsFactors = FALSE)
+  
+  if (any(duplicated(nodes[[key_col]]))) {
+    nodes <- nodes[match(unique(nodes[[key_col]]), nodes[[key_col]]), , drop = FALSE]
+  }
+  vertices <- merge(vertices, nodes, by.x = "name", by.y = key_col, all.x = TRUE, sort = FALSE)
+  
+  # Final checks
+  if (any(is.na(vertices$name) | vertices$name == "")) stop("Vertex list has NA or empty names.")
+  if (any(duplicated(vertices$name))) {
+    dups <- unique(vertices$name[duplicated(vertices$name)])
+    stop(sprintf("Duplicate vertex names remain: %s", paste(utils::head(dups, 10), collapse = ", ")))
+  }
+  rownames(vertices) <- NULL
+  
+  # 6) igraph
+  g <- igraph::graph_from_data_frame(
+    d = edges[, c("from","to","w")],
+    directed = TRUE,
+    vertices = vertices
+  )
+  
+  # 7) Roots and tidy layout
+  roots <- igraph::V(g)$name[igraph::degree(g, mode = "in") == 0]
+  if (length(roots) == 0) roots <- igraph::V(g)$name
+  
+  suppressPackageStartupMessages({ library(ggraph); library(grid) })
+  lay <- ggraph::create_layout(g, layout = "tree", root = roots, circular = FALSE)
+  
+  # helpers for axis placement
+  xmin <- min(lay$x, na.rm = TRUE); xmax <- max(lay$x, na.rm = TRUE)
+  ymin <- min(lay$y, na.rm = TRUE); ymax <- max(lay$y, na.rm = TRUE)
+  xpad <- 0.06 * (xmax - xmin + 1e-9)
+  x_axis <- xmin - xpad
+  
+  # 8) Plot
+  # aesthetics: shape by index/case; optional colour by group (if present)
+  shape_map <- ifelse(lay$name %in% roots, "index", "case")
+  have_group <- "group" %in% names(lay)
+  
+  base <- ggraph(lay) +
+    geom_edge_elbow(width = 0.4, lineend = "round", colour = "grey25",
+                    arrow = arrow(length = unit(2, "mm"), type = "closed")) +
+    theme_void(base_size = 10) +
+    theme(
+      legend.position = "top",
+      plot.margin = margin(12, 16, 12, 36, "pt")  # extra left margin for axis
+    ) +
+    coord_cartesian(clip = "off")
+  
+  node_layer <-
+    if (color_by_group && have_group) {
+      geom_node_point(aes(shape = shape_map, colour = factor(group)),
+                      size = 2.1, stroke = 0.25)
+    } else {
+      geom_node_point(aes(shape = shape_map),
+                      size = 2.1, stroke = 0.25, colour = "black")
+    }
+  
+  label_layer <- if (label_nodes)
+    geom_node_text(aes(label = name), size = 2.3, nudge_y = -0.18)
+  else NULL
+  
+  p <- base +
+    node_layer + label_layer +
+    scale_shape_manual(values = c(index = 15, case = 16), name = NULL,
+                       labels = c("Index cases","Other cases"))
+  
+  if (color_by_group && have_group) {
+    p <- p + scale_colour_brewer(palette = "Set2", name = "Group")
+  }
+  
+  # Generation axis on the left (downward arrow)
+  if (show_generation_axis) {
+    p <- p +
+      annotate(
+        "segment",
+        x = x_axis, xend = x_axis,
+        y = ymax,  yend = ymin,                       # flip these
+        size = 0.4,
+        arrow = arrow(length = unit(2.5, "mm"), ends = "last", type = "closed")) +
+      annotate("text",
+               x = x_axis - 0.02*(xmax - xmin + 1e-9),
+               y = (ymin + ymax)/2,
+               label = "Generations",
+               angle = 90, vjust = 0.5, hjust = 0.5, size = 3.0)
+  }
+  
+  # 9) Save vector
+  if (grepl("\\.svg$", file, ignore.case = TRUE)) {
+    svglite::svglite(file, width = width, height = height); print(p); grDevices::dev.off()
+  } else if (grepl("\\.pdf$", file, ignore.case = TRUE)) {
+    grDevices::pdf(file, width = width, height = height, useDingbats = FALSE); print(p); grDevices::dev.off()
+  } else stop("Use .pdf or .svg")
+  
+  invisible(p)
+}
