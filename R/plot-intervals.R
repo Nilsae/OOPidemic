@@ -191,7 +191,10 @@ plot_intervals <- function(
     interval = "transmission", 
     show_distribution = FALSE,
     combine = FALSE,
-    group_labels = NULL
+    group_labels = NULL,
+    x_axis_label = NULL,   # new: optional override
+    y_axis_label = "Density",  # new: default
+    units = "days"  # new: will show in parentheses
 ) {
 
     # validations for x
@@ -228,7 +231,19 @@ plot_intervals <- function(
         # interval validation
         stop(paste0("interval = ", interval, " not a valid option. \n Please use one of: 'serial', 'generation', 'incubation', 'infectious', or transmission"))
     }
-
+    if (is.null(x_axis_label)) {
+      x_axis_label <- switch(interval,
+                             "serial"       = "Serial Interval",
+                             "generation"   = "Generation Time",
+                             "incubation"   = "Incubation Period",
+                             "infectious"   = "Infectious Period",
+                             "transmission" = "Transmission Interval",
+                             "Time"
+      )
+      if (!is.null(units) && nzchar(units)) {
+        x_axis_label <- paste0(x_axis_label, " (", units, ")")
+      }
+    }
     # other validations
     stopifnot(is.logical(show_distribution), length(show_distribution) == 1)
     stopifnot(is.logical(combine), length(combine) == 1)
@@ -273,9 +288,11 @@ plot_intervals <- function(
     )  
 
     # set theme, title, and axis labels
+    # figure <- figure + ggplot2::theme_minimal() +
+    #     ggplot2::ggtitle(title, paste0("n = ", length(data$value))) +
+    #     ggplot2::labs(x = "Time", y = "Density") 
     figure <- figure + ggplot2::theme_minimal() +
-        ggplot2::ggtitle(title, paste0("n = ", length(data$value))) +
-        ggplot2::labs(x = "Time", y = "Density") 
+      ggplot2::labs(title = NULL, subtitle = NULL, x = x_axis_label, y = y_axis_label)
 
     # show distributions if wanted and if we aren't combining an Populations's groups
     if (show_distribution) {
@@ -290,7 +307,6 @@ plot_intervals <- function(
         figure <- figure + ggplot2::theme(legend.position = "none")
 
     } else if (!is.null(group_labels)) {
-        # not combining and we have group labels
         figure <- figure + ggplot2::scale_fill_discrete(
             name = "Group",
             labels = group_labels
@@ -306,6 +322,10 @@ plot_intervals <- function(
         figure <- figure + ggplot2::scale_linetype_discrete(name = "Group")
     }
 
-
+    figure <- figure + ggplot2::labs(fill = NULL, linetype = NULL)
+    figure <- figure +
+      ggplot2::guides(fill = "none", linetype = "none", colour = "none") +
+      ggplot2::theme(legend.position = "none")
+    
     return(figure)
 }

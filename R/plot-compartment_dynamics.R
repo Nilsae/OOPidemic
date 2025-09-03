@@ -212,14 +212,16 @@ generate_figure <- function(data, title, compartment_labels, group_labels) {
     }
 
     figure <- figure + ggplot2::theme_minimal() 
-    figure <- figure + ggplot2::xlab("Time")
-    figure <- figure + ggplot2::ylab("Number of Hosts")
+    figure <- figure + ggplot2::labs(title = NULL, x = "Number of Hosts", y = "Time")
+    
+    # figure <- figure + ggplot2::xlab("Time")
+    # figure <- figure + ggplot2::ylab("Number of Hosts")
     figure <- figure + ggplot2::guides(linetype = ggplot2::guide_legend(title = "Group"))
     figure <- figure + ggplot2::scale_colour_discrete(
-        name = "Compartment",
+        name = NULL,
         labels = compartment_labels
     ) 
-    figure <- figure + ggplot2::ggtitle(title)
+    # figure <- figure + ggplot2::ggtitle(title)
 
     # add group labels if they've been supplied
     if (!is.null(group_labels)) {
@@ -232,3 +234,109 @@ generate_figure <- function(data, title, compartment_labels, group_labels) {
     return(figure)
 }
 
+#' Plot incidence curve (new infections per time step)
+#'
+#' Incidence is computed as the decrease in S between successive measurements:
+#'   incidence(t_i) = max(0, S(t_{i-1}) - S(t_i)).
+#'
+#' @param x A Population or Group object after simulation
+#' @param frequency Integer step between measurements, same meaning as in plot_compartment_dynamics
+#' @param combine If TRUE and x is a Population, sum groups before computing incidence
+#' @param group_labels Optional labels for multiple groups, same order as in x$groups
+#' @param clamp_nonnegative If TRUE, negative diffs are clamped at 0
+#'
+#' @return A ggplot object
+#' @export
+plot_incidence_curve <- function(
+    x,
+    frequency = 1,
+    combine = FALSE,
+    group_labels = NULL,
+    clamp_nonnegative = TRUE
+) {
+  # Validations
+  stopifnot(R6::is.R6(x))
+  stopifnot(is.numeric(frequency), length(frequency) == 1, frequency %% 1 == 0)
+  stopifnot(is.logical(combine), length(combine) == 1)
+  stopifnot(any(is.null(group_labels), is.character(group_labels)))
+  
+  # Extract groups
+  x_classes <- class(x)
+  if ("Group" %in% x_classes) {
+    groups <- c(x)
+  } else if ("Population" %in% x_classes) {
+    groups <- x$groups
+    if (all(!is.null(group_labels), length(groups) != length(group_labels))) {
+      stop("The length of `group_labels` must equal the number of groups in x")
+    }
+  } else {
+    stop("`x` must be a Population or Group object")
+  }
+  
+  # Reuse your helper to get S over time for each group
+  data <- compartment_sizes_for_groups(groups, x$time, frequency)
+  data <- data[, c("t", "id", "S")]
+  
+  # Optionally combine groups before computing incidence
+  if (any(combine, length(unique(data$id)) == 1)) {
+    data$id <- NULL
+    data <- stats::aggregate(S ~ t, data, FUN = sum)
+    # Compute incidence on combined S
+    S <- data$S
+    dS <- c(NA_real_, head(S, -1) - tail(S, -1))
+    if (clamp_nonnegative) dS <- pmax(dS, 0)
+    inc_df <- data.frame(
+      t = data$t,
+      incidence = dS
+    )
+    # Drop first NA row (no previous step)
+    inc_df <- inc_df[!is.na(inc_df$incidence), , drop = FALSE]
+    
+    # Plot
+    p <- ggplot2::ggplot(inc_df, ggplot2::aes(x = t, y = incidence)) +
+      ggplot2::geom_line(linewidth = 1) +
+      ggplot2::theme_minimal() +
+      ggplot2::labs(title = NULL, x = "Time", y = "New infections per day")
+    
+    return(p)
+  }
+  
+  # Multiple groups without combining
+  # Compute incidence per group from S
+  split_list <- split(data, data$id, drop = TRUE)
+  inc_list <- lapply(names(split_list), function(gid) {
+    df <- split_list[[gid]][order(split_list[[gid]]$t), , drop = FALSE]
+    S <- df$S
+    dS <- c(NA_real_, head(S, -1) - tail(S, -1))
+    if (clamp_nonnegative) dS <- pmax(dS, 0)
+    data.frame(
+      t = df$t,
+      id = gid,
+      incidence = dS
+    )
+  })
+  inc_df <- do.call(rbind, inc_list)
+  inc_df <- inc_df[!is.na(inc_df$incidence), , drop = FALSE]
+  
+  # Plot with one line per group
+  p <- ggplot2::ggplot(
+    inc_df,
+    ggplot2::aes(x = t, y = incidence, colour = id, linetype = id, group = id)
+  ) +
+    ggplot2::geom_line(linewidth = 1) +
+    ggplot2::theme_minimal() +
+    ggplot2::xlab("Time") +
+    ggplot2::ylab("New infections") +
+    ggplot2::guides(colour = ggplot2::guide_legend(title = "Group"),
+                    linetype = ggplot2::guide_legend(title = "Group")) +
+    ggplot2::ggtitle(sprintf("Incidence curves by group (step = %d)", frequency))
+  
+  # Apply custom group labels if provided
+  if (!is.null(group_labels)) {
+    p <- p +
+      ggplot2::scale_colour_discrete(name = "Group", labels = group_labels) +
+      ggplot2::scale_linetype_discrete(name = "Group", labels = group_labels)
+  }
+  
+  return(p)
+}

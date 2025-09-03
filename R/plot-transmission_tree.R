@@ -339,9 +339,52 @@ plot_transmission_tree <- function(x, rooted = TRUE, edge_length = "transmission
     if (rooted) {
         graph <- graph %>% visNetwork::visHierarchicalLayout()
     }
-
+    
     return(graph)
 }
+# Neat, publication-ready transmission tree (PDF/SVG)
+# Requires: igraph, ggraph, svglite
+###############################################################################
+# A) Patch: group_edges() - never emit blank "from", drop index edges safely
+###############################################################################
+group_edges <- function(group) {
+  
+  infected_hosts <- group$hosts[vapply(
+    group$hosts,
+    function(host) !host$is_susceptible(group$time),
+    logical(1L)
+  )]
+  
+  to_id <- vapply(infected_hosts, function(host) host$id, integer(1L))
+  
+  edges <- data.frame(
+    from = vapply(
+      infected_hosts,
+      function(host) {
+        if (!host$is_index) {
+          paste0(host$infector$group$id, "-", host$infector$id)
+        } else {
+          NA_character_            # index cases have no parent edge
+        }
+      },
+      character(1L)
+    ),
+    to = paste0(group$id, "-", as.character(to_id)),
+    serial_interval       = vapply(infected_hosts, interval, numeric(1L), interval = "serial"),
+    generation_time       = vapply(infected_hosts, interval, numeric(1L), interval = "generation"),
+    transmission_interval = vapply(infected_hosts, interval, numeric(1L), interval = "transmission"),
+    stringsAsFactors = FALSE
+  )
+  
+  # Drop edges with NA endpoints
+  edges <- edges[!(is.na(edges$from) | is.na(edges$to)), , drop = FALSE]
+  rownames(edges) <- NULL
+  edges
+}
+
+
+# Neat publication tree with group colours + generation axis
+# Requires: igraph, ggraph, svglite
 plot_transmission_tree_static <- function(
     x,
     edge_length = c("transmission","serial","generation"),
@@ -472,11 +515,11 @@ plot_transmission_tree_static <- function(
   }
   
   # 9) Save vector
-  if (grepl("\\.svg$", file, ignore.case = TRUE)) {
-    svglite::svglite(file, width = width, height = height); print(p); grDevices::dev.off()
-  } else if (grepl("\\.pdf$", file, ignore.case = TRUE)) {
-    grDevices::pdf(file, width = width, height = height, useDingbats = FALSE); print(p); grDevices::dev.off()
-  } else stop("Use .pdf or .svg")
-  
-  invisible(p)
+  # if (grepl("\\.svg$", file, ignore.case = TRUE)) {
+  #   svglite::svglite(file, width = width, height = height); print(p); grDevices::dev.off()
+  # } else if (grepl("\\.pdf$", file, ignore.case = TRUE)) {
+  #   grDevices::pdf(file, width = width, height = height, useDingbats = FALSE); print(p); grDevices::dev.off()
+  # } else stop("Use .pdf or .svg")
+  return(p)
+  # invisible(p)
 }

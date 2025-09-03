@@ -9,7 +9,10 @@ plot_intervals(
   interval = "transmission",
   show_distribution = FALSE,
   combine = FALSE,
-  group_labels = NULL
+  group_labels = NULL,
+  x_axis_label = NULL,
+  y_axis_label = "Density",
+  units = "days"
 )
 }
 \arguments{
