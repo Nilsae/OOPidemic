@@ -226,8 +226,8 @@ lab <- Lab$new()
 group <- Group$new(
   id = 1,
   ref_strain = ref_strain,  # keep your reference sequence
-  init_inf = 2,
-  init_sus = 2000,  # total pop = 14559
+  init_inf = 1,
+  init_sus = 1000,  # total pop = 14559
   inc_shape = 4.93, inc_rate = 2.48,   # Incubation (E → I)
   rec_shape = 22.76, rec_rate = 4.14,  # Recovery (I → R)
   find_infector_method = "serial",
@@ -814,7 +814,7 @@ library(patchwork)
 library(ggplot2)
 library(patchwork)
 # (Optional) make sure each plot actually shows a legend
-# p_tt <- p_tt + theme(legend.position = "right")  # you can do "bottom" if you prefer
+p_tt <- p_tt + theme(legend.position = "right")  # you can do "bottom" if you prefer
 cd_plot <- cd_plot + theme(legend.position = "right")
 p_incidence <- p_incidence + theme(legend.position = "right")
 p_ip <- p_ip + theme(legend.position = "right")
@@ -835,7 +835,17 @@ p_gen <- p_gen + theme(legend.position = "right")
 # E <- area(t = 3, l = 2, b = 3, r = 2)  # p5
 # F <- area(t = 4, l = 1, b = 4, r = 1)  # p6
 # G <- area(t = 4, l = 2, b = 4, r = 2)  # p7
-# Areas: 4 rows x 2 cols
+# # Areas: 4 rows x 2 cols
+# design <- c(A, B, C, D, E, F, G)
+# 
+# combo <- (p_tt + cd_plot + p_incidence + p_ip + p_inf + p_si + p_gen) +
+#   plot_layout(
+#     design  = design,
+#     guides  = "keep",
+#     widths  = c(1, 1),           # two equal-width columns
+#     heights = c(1.2, 1, 1, 1)    # make the first row a bit taller
+#   ) + plot_annotation(tag_levels = "A", tag_suffix = ")")
+
 
 #medium 1000
 B <- area(t = 1, l = 1, b = 1, r = 2)  # Row 1: B spans both columns
@@ -848,25 +858,35 @@ E <- area(t = 3, l = 2, b = 3, r = 2)  # Row 3: right
 
 F <- area(t = 4, l = 1, b = 4, r = 1)  # Row 4: left
 G <- area(t = 4, l = 2, b = 4, r = 2)  # Row 4: right
+design <- c(A, B, C, D, E, F, G)
+
+combo <- ( cd_plot + p_tt + p_incidence + p_ip + p_inf + p_si + p_gen) +
+  plot_layout(
+    design  = design,
+    guides  = "keep",
+    widths  = c(1, 1),           # two equal-width columns
+    heights = c(1.2, 1, 1, 1)    # make the first row a bit taller
+  ) + plot_annotation(tag_levels = list(c("B)", "A)", "C)", "D)", "E)", "F)", "G)")))
+
 
 #big 2000
-plots6 <- list(
-  cd_plot,     
-  p_incidence, 
-  p_ip,        
-  p_inf,       
-  p_si,         
-  p_gen
-)
-combo6 <- wrap_plots(plots6, ncol = 2, guides = "keep") +
-  plot_annotation(tag_levels = "A", tag_suffix = ")")
-
-
-combo6 <- combo6 &
+# plots6 <- list(
+#   cd_plot,     
+#   p_incidence, 
+#   p_ip,        
+#   p_inf,       
+#   p_si,         
+#   p_gen
+# )
+# combo6 <- wrap_plots(plots6, ncol = 2, guides = "keep") +
+#   plot_annotation(tag_levels = "A", tag_suffix = ")")
+# 
+# 
+combo <- combo &
   theme(
     text        = element_text(size = 20),  # global base for all text
-    axis.title  = element_text(size = 20),
-    axis.text   = element_text(size = 20),
+    # axis.title  = element_text(size = 20),
+    # axis.text   = element_text(size = 20),
     legend.title= element_text(size = 20),
     legend.text = element_text(size = 20),
     strip.text  = element_text(size = 20)   # if you have facets
@@ -877,7 +897,7 @@ combo6 <- combo6 &
     )
   )
 
-combo6
+# combo6
 
 # 
 # design <- c(A, B, C, D, E, F)
@@ -899,7 +919,7 @@ combo6
 # combo <- combo + plot_annotation(tag_levels = "A", tag_suffix = ")")
 # 
 # # Preview
-# combo
+combo
 
 
 ```
@@ -907,8 +927,8 @@ combo6
 
 ```{r}
 ggsave(
-  filename = "figure_7panels_sup_big_group6.pdf",
-  plot = combo6,
+  filename = "figure_7panels_sup_med_group201.pdf",
+  plot = combo,
   device = cairo_pdf,
   width = 30.0, height = 16.0, units = "in"  # adjust for your journal
 )
